@@ -19,6 +19,10 @@ on:
         description: "macos: also build for Intel Macs (slow)"
         type: boolean
         default: false
+      macos-runner:
+        description: "macos: machine type for Apple Silicon"
+        type: string
+        default: "macos-26"
       linux:
         type: boolean
         default: true
@@ -524,7 +528,7 @@ jobs:
   build-for-macOS:
     if: ${{ inputs.macos }}
     name: ${{ matrix.job.target }}
-    runs-on: ${{ matrix.job.os }}
+    runs-on: ${{ matrix.job.arch == 'aarch64' && inputs.macos-runner || matrix.job.os }}
     needs: [generate-bridge]
     strategy:
       fail-fast: false
