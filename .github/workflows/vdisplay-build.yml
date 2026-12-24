@@ -9,6 +9,15 @@ on:
         description: "Prerelease tag to publish to"
         type: string
         default: "dynamic-resolution-1.5.5"
+      windows:
+        type: boolean
+        default: true
+      macos:
+        type: boolean
+        default: true
+      linux:
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -81,6 +90,7 @@ jobs:
       use-cache: ${{ false }}
 
   build-RustDeskTempTopMostWindow:
+    if: ${{ inputs.windows }}
     uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
     strategy:
       fail-fast: false
@@ -98,6 +108,7 @@ jobs:
       target_version: Windows10
 
   build-for-windows-flutter:
+    if: ${{ inputs.windows }}
     name: ${{ matrix.job.target }}
     needs: [build-RustDeskTempTopMostWindow, generate-bridge]
     runs-on: ${{ matrix.job.os }}
@@ -143,6 +154,23 @@ jobs:
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
         with:
           version: ${{ env.LLVM_VERSION }}
+
+      - name: Provide unzip
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/unzip-shim"
+          cat > "$RUNNER_TEMP/unzip-shim/unzip" <<'EOF'
+          #!/bin/bash
+          # unzip [-q] [-o] ARCHIVE [-d DIR], through the tar that ships with Windows
+          dir=. archive=
+          while [ $# -gt 0 ]; do
+            case "$1" in -d) dir=$2; shift ;; -*) ;; *) archive=$1 ;; esac
+            shift
+          done
+          mkdir -p "$dir" && exec /c/Windows/System32/tar.exe -xf "$archive" -C "$dir"
+          EOF
+          chmod +x "$RUNNER_TEMP/unzip-shim/unzip"
+          cygpath -w "$RUNNER_TEMP/unzip-shim" >> "$GITHUB_PATH"
 
       - name: Install flutter
         id: flutter
@@ -490,6 +518,7 @@ jobs:
   # The fallback for the flutter version, we use Sciter for 32bit Windows.
 
   build-for-macOS:
+    if: ${{ inputs.macos }}
     name: ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
@@ -799,6 +828,7 @@ jobs:
             rustdesk*-${{ matrix.job.arch }}.dmg
 
   build-rustdesk-linux:
+    if: ${{ inputs.linux }}
     needs: [generate-bridge]
     name: build rustdesk linux ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.on }}
