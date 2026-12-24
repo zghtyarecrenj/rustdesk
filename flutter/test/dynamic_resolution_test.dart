@@ -22,4 +22,12 @@ void main() {
     expect(h & 0xffff, 1572);
     expect(h >> 16, 125);
   });
+
+  test('a saved scale is one the slider can show, and none means automatic', () {
+    expect(DynamicResolutionModel.parseScale(null), null);
+    expect(DynamicResolutionModel.parseScale(''), null);
+    expect(DynamicResolutionModel.parseScale('125'), 125);
+    expect(DynamicResolutionModel.parseScale('130'), 125);
+    expect(DynamicResolutionModel.parseScale('900'), 300);
+  });
 }

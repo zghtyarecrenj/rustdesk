@@ -8,6 +8,7 @@ import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/keyboard_shortcuts/display.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
+import 'package:flutter_hbb/models/dynamic_resolution_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -1784,6 +1785,9 @@ class _DisplayMenuState extends State<_DisplayMenu> {
         if (ffi.connType == ConnType.defaultConn) cursorToggles(),
         Divider(),
         toggles(),
+        if (ffi.dynamicResolutionModel.supported &&
+            ffi.dynamicResolutionModel.enabled)
+          _RemoteScaleMenuControls(ffi: ffi),
       ];
       // privacy mode
       final privacyModeState = PrivacyModeState.find(id);
@@ -2045,6 +2049,72 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                       ffi: ffi))
                   .toList());
         });
+  }
+}
+
+/// Scale of the host's virtual display while it matches this window.
+class _RemoteScaleMenuControls extends StatefulWidget {
+  final FFI ffi;
+  const _RemoteScaleMenuControls({Key? key, required this.ffi})
+      : super(key: key);
+
+  @override
+  State<_RemoteScaleMenuControls> createState() =>
+      _RemoteScaleMenuControlsState();
+}
+
+class _RemoteScaleMenuControlsState extends State<_RemoteScaleMenuControls> {
+  void _set(int? percent) {
+    widget.ffi.dynamicResolutionModel.setScale(percent);
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const min = DynamicResolutionModel.kScaleMin;
+    const max = DynamicResolutionModel.kScaleMax;
+    final model = widget.ffi.dynamicResolutionModel;
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12.0),
+      child: Row(children: [
+        Text(translate('Remote scale')),
+        Expanded(
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: colorScheme.primary,
+              thumbColor: colorScheme.primary,
+              overlayColor: colorScheme.primary.withOpacity(0.1),
+              showValueIndicator: ShowValueIndicator.never,
+              thumbShape: _RectValueThumbShape(
+                min: min.toDouble(),
+                max: max.toDouble(),
+                width: 52,
+                height: 24,
+                radius: 4,
+              ),
+            ),
+            child: Slider(
+              value: model.scalePercent.clamp(min, max).toDouble(),
+              min: min.toDouble(),
+              max: max.toDouble(),
+              divisions: (max - min) ~/ DynamicResolutionModel.kScaleStep,
+              onChanged: (v) => _set(v.round()),
+            ),
+          ),
+        ),
+        Tooltip(
+          message: translate('Auto'),
+          child: IconButton(
+            iconSize: 16,
+            padding: EdgeInsets.all(1),
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            icon: const Icon(Icons.restart_alt),
+            onPressed: model.isAutoScale ? null : () => _set(null),
+          ),
+        ),
+      ]),
+    );
   }
 }
 

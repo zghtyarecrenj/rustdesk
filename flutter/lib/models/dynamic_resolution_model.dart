@@ -13,6 +13,11 @@ import 'package:flutter_hbb/models/platform_model.dart';
 /// running the rustdesk-vdisplay daemon. On by default there; the choice is stored per peer.
 class DynamicResolutionModel {
   static const _kOption = 'dynamic-resolution';
+  static const _kScaleOption = 'dynamic-resolution-scale';
+  // The host rounds scales to quarter steps.
+  static const kScaleStep = 25;
+  static const kScaleMin = 100;
+  static const kScaleMax = 300;
   static const _kDebounce = Duration(milliseconds: 500);
 
   // Must match normalize() in the daemon's helper, or the display never compares equal.
@@ -22,6 +27,8 @@ class DynamicResolutionModel {
   final WeakReference<FFI> _parent;
   Timer? _timer;
   bool _enabled = false;
+  // Percent. Null follows the pixel ratio of this window.
+  int? _scale;
   // Physical pixels, as last requested. Null until something was sent on this connection.
   ui.Size? _requested;
   int _sentPercent = 0;
@@ -31,6 +38,12 @@ class DynamicResolutionModel {
   DynamicResolutionModel(this._parent);
 
   bool get enabled => _enabled;
+
+  bool get isAutoScale => _scale == null;
+
+  int get scalePercent =>
+      _scale ??
+      (ui.window.devicePixelRatio * 100).round().clamp(50, 500).toInt();
 
   bool get supported {
     final ffi = _parent.target;
@@ -54,6 +67,8 @@ class DynamicResolutionModel {
     }
     final saved = await bind.sessionGetFlutterOption(
         sessionId: ffi.sessionId, k: _kOption);
+    _scale = parseScale(await bind.sessionGetFlutterOption(
+        sessionId: ffi.sessionId, k: _kScaleOption));
     _enabled = saved != 'N';
     onViewChanged();
   }
@@ -69,6 +84,16 @@ class DynamicResolutionModel {
         sessionId: ffi.sessionId, k: _kOption, v: value ? 'Y' : 'N');
     onViewChanged();
     await ffi.canvasModel.updateViewStyle();
+  }
+
+  /// Null goes back to the pixel ratio of this window.
+  Future<void> setScale(int? percent) async {
+    final ffi = _parent.target;
+    if (ffi == null) return;
+    _scale = percent;
+    onViewChanged();
+    await bind.sessionSetFlutterOption(
+        sessionId: ffi.sessionId, k: _kScaleOption, v: '${percent ?? ''}');
   }
 
   /// The window size or its pixel ratio may have changed.
@@ -88,7 +113,7 @@ class DynamicResolutionModel {
     if (view.width < 100 || view.height < 100) return;
 
     final dpr = ui.window.devicePixelRatio;
-    final percent = (dpr * 100).round().clamp(50, 500).toInt();
+    final percent = scalePercent;
     final size = quantize(view * dpr, percent);
     if (size == _requested && percent == _sentPercent) return;
     _requested = size;
@@ -148,6 +173,15 @@ class DynamicResolutionModel {
         (v.clamp(min, max).floor() ~/ step * step).toDouble();
     return ui.Size(round(s.width, _kMin.width, _kMax.width),
         round(s.height, _kMin.height, _kMax.height));
+  }
+
+  @visibleForTesting
+  static int? parseScale(String? saved) {
+    final percent = int.tryParse(saved ?? '');
+    if (percent == null) return null;
+    return ((percent / kScaleStep).round() * kScaleStep)
+        .clamp(kScaleMin, kScaleMax)
+        .toInt();
   }
 
   /// See src/platform/linux_vdisplay.rs.
