@@ -15,6 +15,10 @@ on:
       macos:
         type: boolean
         default: true
+      macos-intel:
+        description: "macos: also build for Intel Macs (slow)"
+        type: boolean
+        default: false
       linux:
         type: boolean
         default: true
@@ -525,24 +529,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job:
-          - {
-              target: x86_64-apple-darwin,
-              os: macos-26-intel, #macos-latest or macos-14 use M1 now, https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners/about-github-hosted-runners#:~:text=14%20GB-,macos%2Dlatest%20or%20macos%2D14,-The%20macos%2Dlatestlabel
-              extra-build-args: "",
-              extra-cargo-features: "",
-              arch: x86_64,
-              vcpkg-triplet: x64-osx,
-            }
-          - {
-              target: aarch64-apple-darwin,
-              os: macos-26,
-              # extra-build-args: "--disable-flutter-texture-render", # disable this for mac, because we see a lot of users reporting flickering both on arm and x64, and we can not confirm if texture rendering has better performance if htere is no vram, https://github.com/rustdesk/rustdesk/issues/6296
-              extra-build-args: "--screencapturekit",
-              extra-cargo-features: ",screencapturekit",
-              arch: aarch64,
-              vcpkg-triplet: arm64-osx,
-            }
+        job: >-
+          ${{ fromJSON(inputs.macos-intel && '[{"target": "aarch64-apple-darwin", "os": "macos-26", "extra-build-args": "--screencapturekit", "extra-cargo-features": ",screencapturekit", "arch": "aarch64", "vcpkg-triplet": "arm64-osx"}, {"target": "x86_64-apple-darwin", "os": "macos-26-intel", "extra-build-args": "", "extra-cargo-features": "", "arch": "x86_64", "vcpkg-triplet": "x64-osx"}]' || '[{"target": "aarch64-apple-darwin", "os": "macos-26", "extra-build-args": "--screencapturekit", "extra-cargo-features": ",screencapturekit", "arch": "aarch64", "vcpkg-triplet": "arm64-osx"}]') }}
     steps:
       - name: Export GitHub Actions cache environment variables
         if: ${{ false }}
@@ -753,6 +741,14 @@ jobs:
           cargo test --locked --release --lib --features "$FEATURES"
           # Opt-in, and its macOS tests run nowhere else.
           cargo test --locked --release -p clipboard --features unix-file-copy-paste
+
+      - name: Sign the app ad hoc
+        run: |
+          APP=./flutter/build/macos/Build/Products/Release/RustDesk.app
+          codesign --force --deep --sign - "$APP"
+          codesign --force --sign - --entitlements ./flutter/macos/Runner/Release.entitlements "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          "$APP/Contents/MacOS/RustDesk" --version
 
       - name: create unsigned dmg
         if: env.UPLOAD_ARTIFACT == 'true'
