@@ -1088,6 +1088,16 @@ Future<List<TToggleMenu>> toolbarDisplayToggle(
         ffi.qualityMonitorModel.checkShowQualityMonitor(sessionId);
       },
       child: Text(translate('Show quality monitor'))));
+  // match the host's virtual display to this window
+  if (ffi.dynamicResolutionModel.supported) {
+    v.add(TToggleMenu(
+        value: ffi.dynamicResolutionModel.enabled,
+        onChanged: (value) {
+          if (value == null) return;
+          ffi.dynamicResolutionModel.setEnabled(value);
+        },
+        child: Text(translate('Match window size'))));
+  }
   // mute
   if (isDefaultConn && perms['audio'] != false) {
     final option = 'disable-audio';

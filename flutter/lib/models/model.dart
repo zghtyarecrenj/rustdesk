@@ -25,6 +25,7 @@ import 'package:flutter_hbb/models/shortcut_model.dart';
 import 'package:flutter_hbb/models/user_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/models/desktop_render_texture.dart';
+import 'package:flutter_hbb/models/dynamic_resolution_model.dart';
 import 'package:flutter_hbb/models/terminal_model.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
@@ -1487,6 +1488,9 @@ class FfiModel with ChangeNotifier {
         }
       }
     }
+    if (!isCache) {
+      unawaited(parent.target?.dynamicResolutionModel.onPeerInfo());
+    }
 
     _pi.isSet.value = true;
     stateGlobal.resetLastResolutionGroupValues(peerId);
@@ -1731,6 +1735,7 @@ class FfiModel with ChangeNotifier {
     }
     parent.target!.canvasModel
         .tryUpdateScrollStyle(Duration(milliseconds: 300), null);
+    parent.target!.dynamicResolutionModel.onDisplaysChanged();
     notifyListeners();
   }
 
@@ -2401,6 +2406,7 @@ class CanvasModel with ChangeNotifier {
     }
 
     updateSize();
+    parent.target?.dynamicResolutionModel.onViewChanged();
     final displayWidth = getDisplayWidth();
     final displayHeight = getDisplayHeight();
     final viewStyle = ViewStyle(
@@ -2445,6 +2451,11 @@ class CanvasModel with ChangeNotifier {
       } else if (_scale != 0 && style == kRemoteViewStyleCustom) {
         _scale /= _devicePixelRatio;
       }
+    }
+    if (style == kRemoteViewStyleAdaptive) {
+      _scale = parent.target?.dynamicResolutionModel
+              .snapScale(_scale, _devicePixelRatio) ??
+          _scale;
     }
     _resetCanvasOffset(displayWidth, displayHeight);
     final overflow = _x < 0 || y < 0;
@@ -4054,6 +4065,7 @@ class FFI {
   late final FfiModel ffiModel; // session
   late final CursorModel cursorModel; // session
   late final CanvasModel canvasModel; // session
+  late final DynamicResolutionModel dynamicResolutionModel; // session
   late final ServerModel serverModel; // global
   late final ChatModel chatModel; // session
   late final FileModel fileModel; // session
@@ -4084,6 +4096,7 @@ class FFI {
     ffiModel = FfiModel(WeakReference(this));
     cursorModel = CursorModel(WeakReference(this));
     canvasModel = CanvasModel(WeakReference(this));
+    dynamicResolutionModel = DynamicResolutionModel(WeakReference(this));
     serverModel = ServerModel(WeakReference(this));
     chatModel = ChatModel(WeakReference(this));
     fileModel = FileModel(WeakReference(this));
@@ -4413,6 +4426,7 @@ class FFI {
     await imageModel.update(null);
     cursorModel.clear();
     ffiModel.clear();
+    dynamicResolutionModel.dispose();
     canvasModel.clear();
     inputModel.resetModifiers();
     // Dispose relative mouse mode resources to ensure cursor is restored

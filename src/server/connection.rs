@@ -2072,6 +2072,12 @@ impl Connection<'_> {
         {
             if crate::platform::current_is_wayland() {
                 platform_additions.insert("is_wayland".into(), json!(true));
+                if crate::platform::linux_vdisplay::is_available() {
+                    platform_additions.insert(
+                        crate::platform::linux_vdisplay::PLATFORM_ADDITION.into(),
+                        json!(true),
+                    );
+                }
             }
         }
         #[cfg(target_os = "windows")]
@@ -4998,6 +5004,18 @@ impl Connection<'_> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn change_resolution(&mut self, d: Option<usize>, r: &Resolution) {
         if self.keyboard {
+            // Before try_get_displays(): on Wayland that would open a screen sharing prompt.
+            #[cfg(target_os = "linux")]
+            if let Some((w, h, percent)) =
+                crate::platform::linux_vdisplay::decode(r.width, r.height)
+            {
+                std::thread::spawn(move || {
+                    if let Err(e) = crate::platform::linux_vdisplay::request(w, h, percent) {
+                        log::error!("Virtual display request {w}x{h} at {percent}% failed: {e}");
+                    }
+                });
+                return;
+            }
             if let Ok(displays) = display_service::try_get_displays() {
                 let display_idx = d.unwrap_or(self.display_idx);
                 if let Some(display) = displays.get(display_idx) {

@@ -412,7 +412,10 @@ impl Encoder {
             },
             EncoderCfg::AOM(_) => decodings.iter().all(|d| d.1.i444.av1),
             #[cfg(feature = "hwcodec")]
-            EncoderCfg::HWRAM(_) => false,
+            // Always 4:2:0, but true here makes the video service switch to the software encoder.
+            EncoderCfg::HWRAM(hw) => {
+                hw.name.contains("av1") && decodings.iter().all(|d| d.1.i444.av1)
+            }
             #[cfg(feature = "vram")]
             EncoderCfg::VRAM(_) => false,
         };

@@ -1,0 +1,156 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/models/model.dart';
+import 'package:flutter_hbb/models/platform_model.dart';
+
+/// Keeps the host's virtual display the same size as this window.
+///
+/// Works only with hosts that advertise [kPlatformAdditionsDynamicResolution], i.e. Linux hosts
+/// running the rustdesk-vdisplay daemon. On by default there; the choice is stored per peer.
+class DynamicResolutionModel {
+  static const _kOption = 'dynamic-resolution';
+  static const _kDebounce = Duration(milliseconds: 500);
+
+  // Must match normalize() in the daemon's helper, or the display never compares equal.
+  static const _kMin = ui.Size(800, 600);
+  static const _kMax = ui.Size(4088, 4094);
+
+  final WeakReference<FFI> _parent;
+  Timer? _timer;
+  bool _enabled = false;
+  // Physical pixels, as last requested. Null until something was sent on this connection.
+  ui.Size? _requested;
+  int _sentPercent = 0;
+  // The user may look at another monitor, so follow the virtual display only when it appears.
+  bool _followed = false;
+
+  DynamicResolutionModel(this._parent);
+
+  bool get enabled => _enabled;
+
+  bool get supported {
+    final ffi = _parent.target;
+    return ffi != null &&
+        isDesktop &&
+        ffi.connType == ConnType.defaultConn &&
+        ffi.ffiModel.pi.platformAdditions[
+                kPlatformAdditionsDynamicResolution] ==
+            true;
+  }
+
+  /// A connection was made, or remade. The host may have forgotten what we asked for.
+  Future<void> onPeerInfo() async {
+    _timer?.cancel();
+    _requested = null;
+    _followed = false;
+    final ffi = _parent.target;
+    if (ffi == null || !supported) {
+      _enabled = false;
+      return;
+    }
+    final saved = await bind.sessionGetFlutterOption(
+        sessionId: ffi.sessionId, k: _kOption);
+    _enabled = saved != 'N';
+    onViewChanged();
+  }
+
+  Future<void> setEnabled(bool value) async {
+    final ffi = _parent.target;
+    if (ffi == null) return;
+    _enabled = value;
+    _requested = null;
+    _followed = false;
+    _timer?.cancel();
+    await bind.sessionSetFlutterOption(
+        sessionId: ffi.sessionId, k: _kOption, v: value ? 'Y' : 'N');
+    onViewChanged();
+    await ffi.canvasModel.updateViewStyle();
+  }
+
+  /// The window size or its pixel ratio may have changed.
+  void onViewChanged() {
+    if (!_enabled) return;
+    _timer?.cancel();
+    _timer = Timer(_kDebounce, _send);
+  }
+
+  void _send() {
+    final ffi = _parent.target;
+    if (ffi == null || !_enabled || !supported) return;
+    // The host ignores resolution requests from clients without control permission.
+    if (!ffi.ffiModel.keyboard || ffi.ffiModel.viewOnly) return;
+    final view = ffi.canvasModel.getSize();
+    // Minimized, or not laid out yet.
+    if (view.width < 100 || view.height < 100) return;
+
+    final dpr = ui.window.devicePixelRatio;
+    final percent = (dpr * 100).round().clamp(50, 500).toInt();
+    final size = quantize(view * dpr, percent);
+    if (size == _requested && percent == _sentPercent) return;
+    _requested = size;
+    _sentPercent = percent;
+    final current = ffi.ffiModel.pi.currentDisplay;
+    bind.sessionChangeResolution(
+      sessionId: ffi.sessionId,
+      display: current >= 0 && current != kAllDisplayValue ? current : 0,
+      width: size.width.toInt(),
+      height: encodeHeight(size.height.toInt(), percent),
+    );
+    onDisplaysChanged();
+  }
+
+  /// Switches to the virtual display when it first appears. It is the one the host puts at the
+  /// origin, in the size we asked for.
+  void onDisplaysChanged() {
+    final ffi = _parent.target;
+    final size = _requested;
+    if (ffi == null || size == null || !_enabled) return;
+    final pi = ffi.ffiModel.pi;
+    if (pi.displays.length < 2) {
+      _followed = false;
+      return;
+    }
+    if (_followed || pi.currentDisplay == kAllDisplayValue) return;
+    final index = pi.displays.indexWhere((d) =>
+        d.x == 0 && d.y == 0 && d.width == size.width && d.height == size.height);
+    if (index < 0) return;
+    _followed = true;
+    if (index != pi.currentDisplay) {
+      openMonitorInTheSameTab(index, ffi, pi, recordSelection: false);
+    }
+  }
+
+  /// The requested size is rounded down by a few pixels, which "Scale adaptive" would stretch
+  /// back into a blurry image. Show it pixel for pixel instead.
+  double snapScale(double scale, double devicePixelRatio) {
+    if (!_enabled || devicePixelRatio <= 0) return scale;
+    final exact = 1.0 / devicePixelRatio;
+    return (scale / exact - 1).abs() < 0.015 ? exact : scale;
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    _enabled = false;
+  }
+
+  /// GNOME takes scales in quarter steps, and only if the logical size comes out whole. A scale of
+  /// a/b (reduced) needs multiples of a, and the display signal needs even numbers.
+  @visibleForTesting
+  static ui.Size quantize(ui.Size s, int percent) {
+    final quarters = (percent / 25).round().clamp(4, 16).toInt();
+    final a = quarters ~/ quarters.gcd(4);
+    final step = a.isEven ? a : a * 2;
+    double round(double v, double min, double max) =>
+        (v.clamp(min, max).floor() ~/ step * step).toDouble();
+    return ui.Size(round(s.width, _kMin.width, _kMax.width),
+        round(s.height, _kMin.height, _kMax.height));
+  }
+
+  /// See src/platform/linux_vdisplay.rs.
+  @visibleForTesting
+  static int encodeHeight(int height, int percent) => percent << 16 | height;
+}

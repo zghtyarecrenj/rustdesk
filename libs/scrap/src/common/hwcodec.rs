@@ -21,7 +21,7 @@ use hwcodec::{
     ffmpeg_ram::{
         decode::{DecodeContext, DecodeFrame, Decoder},
         encode::{EncodeContext, EncodeFrame, Encoder},
-        ffmpeg_linesize_offset_length, CodecInfo,
+        ffmpeg_linesize_offset_length, CodecInfo, Priority,
     },
 };
 
@@ -133,6 +133,7 @@ impl EncoderApi for HwRamEncoder {
             match self.format {
                 DataFormat::H264 => vf.set_h264s(frames),
                 DataFormat::H265 => vf.set_h265s(frames),
+                DataFormat::AV1 => vf.set_av1s(frames),
                 _ => bail!("unsupported format: {:?}", self.format),
             }
             Ok(vf)
@@ -227,6 +228,7 @@ impl HwRamEncoder {
                     info = Some(v);
                 }
             }
+            CodecFormat::AV1 => info = best.av1,
             _ => {}
         }
         info
@@ -680,6 +682,47 @@ impl HwCodecConfig {
     }
 }
 
+/// hwcodec itself only looks for h264_vaapi. Adds H.265 and AV1 where no other hardware encoder of
+/// the format was found and a test frame encodes.
+#[cfg(target_os = "linux")]
+fn add_vaapi_encoders(ctx: &EncodeContext, found: &mut Vec<CodecInfo>) {
+    let Ok((_, _, len)) =
+        ffmpeg_linesize_offset_length(ctx.pixfmt, ctx.width as _, ctx.height as _, ctx.align as _)
+    else {
+        return;
+    };
+    let yuv = vec![0u8; len as usize];
+    for (name, format) in [
+        ("hevc_vaapi", DataFormat::H265),
+        ("av1_vaapi", DataFormat::AV1),
+    ] {
+        if found.iter().any(|c| c.format == format) {
+            continue;
+        }
+        let ctx = EncodeContext {
+            name: name.to_owned(),
+            ..ctx.clone()
+        };
+        let works = Encoder::new(ctx).map_or(false, |mut encoder| {
+            encoder
+                .encode(&yuv, 0)
+                .map_or(false, |frames| frames.len() == 1 && frames[0].key == 1)
+        });
+        log::info!(
+            "{name}: {}",
+            if works { "available" } else { "not available" }
+        );
+        if works {
+            found.push(CodecInfo {
+                name: name.to_owned(),
+                format,
+                priority: Priority::Good as _,
+                ..Default::default()
+            });
+        }
+    }
+}
+
 pub fn check_available_hwcodec() -> String {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     hwcodec::common::setup_parent_death_signal();
@@ -704,8 +747,12 @@ pub fn check_available_hwcodec() -> String {
     let vram_string = vram.2;
     #[cfg(not(feature = "vram"))]
     let vram_string = "".to_owned();
+    #[allow(unused_mut)]
+    let mut ram_encode = Encoder::available_encoders(ctx.clone(), Some(vram_string));
+    #[cfg(target_os = "linux")]
+    add_vaapi_encoders(&ctx, &mut ram_encode);
     let c = HwCodecConfig {
-        ram_encode: Encoder::available_encoders(ctx, Some(vram_string)),
+        ram_encode,
         ram_decode: Decoder::available_decoders(),
         #[cfg(feature = "vram")]
         vram_encode: vram.0,

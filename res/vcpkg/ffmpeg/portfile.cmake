@@ -33,6 +33,7 @@ vcpkg_from_github(
     patch/0013-fix-qsv-encode-timeouts.patch
     patch/0014-fix-qsv-encode-buffer.patch
     patch/0015-fix-hybrid-mp4-finalization.patch
+    patch/0016-dlopen-libva-av1-encoder.patch
 )
 
 if(SOURCE_PATH MATCHES " ")
@@ -120,6 +121,7 @@ if(VCPKG_TARGET_IS_LINUX)
 --enable-hwaccel=hevc_vaapi \
 --enable-encoder=h264_vaapi \
 --enable-encoder=hevc_vaapi \
+--enable-encoder=av1_vaapi \
 ")
 
         if(VCPKG_TARGET_ARCHITECTURE STREQUAL "x64")

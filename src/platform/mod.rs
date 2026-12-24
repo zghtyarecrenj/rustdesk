@@ -23,6 +23,9 @@ pub mod linux;
 #[cfg(target_os = "linux")]
 pub mod gtk_sudo;
 
+#[cfg(target_os = "linux")]
+pub mod linux_vdisplay;
+
 #[cfg(target_os = "android")]
 pub mod android_log;
 
