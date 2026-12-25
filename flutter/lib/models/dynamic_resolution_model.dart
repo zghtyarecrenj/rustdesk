@@ -25,7 +25,7 @@ class DynamicResolutionModel {
 
   // Must match normalize() in the daemon's helper, or the display never compares equal.
   static const _kMin = ui.Size(800, 600);
-  static const _kMax = ui.Size(4088, 4094);
+  static const _kMax = ui.Size(4608, 4094);
 
   final WeakReference<FFI> _parent;
   Timer? _timer;

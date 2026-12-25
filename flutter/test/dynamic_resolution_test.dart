@@ -14,7 +14,9 @@ void main() {
     expect(DynamicResolutionModel.quantize(const Size(300, 200), 100),
         const Size(800, 600));
     expect(DynamicResolutionModel.quantize(const Size(9999, 9999), 200),
-        const Size(4088, 4094));
+        const Size(4608, 4094));
+    expect(DynamicResolutionModel.quantize(const Size(4608, 2472), 150),
+        const Size(4608, 2472));
   });
 
   test('the scale travels in the upper half of the height', () {
