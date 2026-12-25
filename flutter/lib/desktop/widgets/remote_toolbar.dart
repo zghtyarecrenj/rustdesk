@@ -2071,9 +2071,10 @@ class _RemoteScaleMenuControlsState extends State<_RemoteScaleMenuControls> {
 
   @override
   Widget build(BuildContext context) {
-    const min = DynamicResolutionModel.kScaleMin;
-    const max = DynamicResolutionModel.kScaleMax;
     final model = widget.ffi.dynamicResolutionModel;
+    final pixels = model.pixelSize;
+    final min = DynamicResolutionModel.kScaleMin * pixels;
+    const max = DynamicResolutionModel.kScaleMax;
     final colorScheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12.0),
@@ -2098,7 +2099,8 @@ class _RemoteScaleMenuControlsState extends State<_RemoteScaleMenuControls> {
               value: model.scalePercent.clamp(min, max).toDouble(),
               min: min.toDouble(),
               max: max.toDouble(),
-              divisions: (max - min) ~/ DynamicResolutionModel.kScaleStep,
+              divisions:
+                  (max - min) ~/ (DynamicResolutionModel.kScaleStep * pixels),
               onChanged: (v) => _set(v.round()),
             ),
           ),

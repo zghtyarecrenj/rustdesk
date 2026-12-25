@@ -30,4 +30,24 @@ void main() {
     expect(DynamicResolutionModel.parseScale('130'), 125);
     expect(DynamicResolutionModel.parseScale('900'), 300);
   });
+
+  test('only large windows get double pixels, at the same apparent scale', () {
+    const large = Size(4608, 2472), laptop = Size(2936, 1786);
+    expect(DynamicResolutionModel.pixelSizeFor(large, true), 2);
+    expect(DynamicResolutionModel.pixelSizeFor(large, false), 1);
+    expect(DynamicResolutionModel.pixelSizeFor(laptop, true), 1);
+    expect(DynamicResolutionModel.quantize(large / 2, 100),
+        const Size(2304, 1236));
+    expect(DynamicResolutionModel.hostScale(125, 1), 125);
+    expect(DynamicResolutionModel.hostScale(125, 2), 100);
+    expect(DynamicResolutionModel.hostScale(250, 2), 125);
+  });
+
+  test('the image is drawn in whole pixels whatever the host scale', () {
+    // 2930x1780 at 125% in a 1468 point wide Retina window
+    expect(DynamicResolutionModel.snapToPixels(1468 / 2344, 2, 1.25), 0.625);
+    // 2304x1236 with double pixels in a 2304 point wide Retina window
+    expect(DynamicResolutionModel.snapToPixels(1, 2, 1), 1);
+    expect(DynamicResolutionModel.snapToPixels(0.8, 2, 1), 0.8);
+  });
 }

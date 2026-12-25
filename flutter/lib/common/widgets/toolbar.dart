@@ -1097,6 +1097,15 @@ Future<List<TToggleMenu>> toolbarDisplayToggle(
           ffi.dynamicResolutionModel.setEnabled(value);
         },
         child: Text(translate('Match window size'))));
+    if (ffi.dynamicResolutionModel.enabled) {
+      v.add(TToggleMenu(
+          value: ffi.dynamicResolutionModel.doublePixels,
+          onChanged: (value) {
+            if (value == null) return;
+            ffi.dynamicResolutionModel.setDoublePixels(value);
+          },
+          child: Text(translate('Double pixels in large windows'))));
+    }
   }
   // mute
   if (isDefaultConn && perms['audio'] != false) {

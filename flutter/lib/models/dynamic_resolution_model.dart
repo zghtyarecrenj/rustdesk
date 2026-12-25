@@ -18,6 +18,9 @@ class DynamicResolutionModel {
   static const kScaleStep = 25;
   static const kScaleMin = 100;
   static const kScaleMax = 300;
+  static const _kDoubleOption = 'dynamic-resolution-double-pixels';
+  // About where the host's display link stops reaching 60 Hz.
+  static const _kLargeWindow = 6000000;
   static const _kDebounce = Duration(milliseconds: 500);
 
   // Must match normalize() in the daemon's helper, or the display never compares equal.
@@ -29,6 +32,7 @@ class DynamicResolutionModel {
   bool _enabled = false;
   // Percent. Null follows the pixel ratio of this window.
   int? _scale;
+  bool _doublePixels = false;
   // Physical pixels, as last requested. Null until something was sent on this connection.
   ui.Size? _requested;
   int _sentPercent = 0;
@@ -44,6 +48,14 @@ class DynamicResolutionModel {
   int get scalePercent =>
       _scale ??
       (ui.window.devicePixelRatio * 100).round().clamp(50, 500).toInt();
+
+  bool get doublePixels => _doublePixels;
+
+  /// How many pixels of this window, per side, show one pixel of the host.
+  int get pixelSize {
+    final view = _parent.target?.canvasModel.getSize() ?? ui.Size.zero;
+    return pixelSizeFor(view * ui.window.devicePixelRatio, _doublePixels);
+  }
 
   bool get supported {
     final ffi = _parent.target;
@@ -69,6 +81,9 @@ class DynamicResolutionModel {
         sessionId: ffi.sessionId, k: _kOption);
     _scale = parseScale(await bind.sessionGetFlutterOption(
         sessionId: ffi.sessionId, k: _kScaleOption));
+    _doublePixels = await bind.sessionGetFlutterOption(
+            sessionId: ffi.sessionId, k: _kDoubleOption) ==
+        'Y';
     _enabled = saved != 'N';
     onViewChanged();
   }
@@ -96,6 +111,15 @@ class DynamicResolutionModel {
         sessionId: ffi.sessionId, k: _kScaleOption, v: '${percent ?? ''}');
   }
 
+  Future<void> setDoublePixels(bool value) async {
+    final ffi = _parent.target;
+    if (ffi == null) return;
+    _doublePixels = value;
+    onViewChanged();
+    await bind.sessionSetFlutterOption(
+        sessionId: ffi.sessionId, k: _kDoubleOption, v: value ? 'Y' : 'N');
+  }
+
   /// The window size or its pixel ratio may have changed.
   void onViewChanged() {
     if (!_enabled) return;
@@ -113,8 +137,9 @@ class DynamicResolutionModel {
     if (view.width < 100 || view.height < 100) return;
 
     final dpr = ui.window.devicePixelRatio;
-    final percent = scalePercent;
-    final size = quantize(view * dpr, percent);
+    final pixels = pixelSizeFor(view * dpr, _doublePixels);
+    final percent = hostScale(scalePercent, pixels);
+    final size = quantize(view * dpr / pixels.toDouble(), percent);
     if (size == _requested && percent == _sentPercent) return;
     _requested = size;
     _sentPercent = percent;
@@ -150,11 +175,23 @@ class DynamicResolutionModel {
   }
 
   /// The requested size is rounded down by a few pixels, which "Scale adaptive" would stretch
-  /// back into a blurry image. Show it pixel for pixel instead.
+  /// back into a blurry image. Show it in whole pixels instead.
   double snapScale(double scale, double devicePixelRatio) {
     if (!_enabled || devicePixelRatio <= 0) return scale;
-    final exact = 1.0 / devicePixelRatio;
-    return (scale / exact - 1).abs() < 0.015 ? exact : scale;
+    final displays = _parent.target?.ffiModel.pi.getCurDisplays() ?? [];
+    return snapToPixels(
+        scale, devicePixelRatio, displays.isEmpty ? 1.0 : displays.first.scale);
+  }
+
+  /// The view scale applies to the host's logical size, hence [displayScale].
+  @visibleForTesting
+  static double snapToPixels(
+      double scale, double devicePixelRatio, double displayScale) {
+    for (final pixels in [1, 2]) {
+      final exact = pixels * displayScale / devicePixelRatio;
+      if ((scale / exact - 1).abs() < 0.015) return exact;
+    }
+    return scale;
   }
 
   void dispose() {
@@ -174,6 +211,23 @@ class DynamicResolutionModel {
     return ui.Size(round(s.width, _kMin.width, _kMax.width),
         round(s.height, _kMin.height, _kMax.height));
   }
+
+  @visibleForTesting
+  static int pixelSizeFor(ui.Size window, bool doublePixels) =>
+      doublePixels &&
+              window.width * window.height > _kLargeWindow &&
+              window.width >= _kMin.width * 2 &&
+              window.height >= _kMin.height * 2
+          ? 2
+          : 1;
+
+  /// Larger pixels already enlarge everything, and GNOME does not scale below 100%.
+  @visibleForTesting
+  static int hostScale(int percent, int pixels) => pixels == 1
+      ? percent
+      : ((percent / pixels / kScaleStep).round() * kScaleStep)
+          .clamp(kScaleMin, kScaleMax)
+          .toInt();
 
   @visibleForTesting
   static int? parseScale(String? saved) {
