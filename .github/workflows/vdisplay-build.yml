@@ -605,7 +605,7 @@ jobs:
           python3 - <<'EOF'
           import json
           d = json.load(open("vcpkg.json"))
-          d["dependencies"] = [x for x in d["dependencies"] if isinstance(x, str) or not x.get("host")]
+          d["dependencies"] = [{**x, "host": False} for x in d["dependencies"] if x.get("host")]
           json.dump(d, open("vcpkg.json", "w"), indent=2)
           EOF
 
