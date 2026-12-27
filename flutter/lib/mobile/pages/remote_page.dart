@@ -25,6 +25,7 @@ import '../../models/shortcut_model.dart';
 import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
+import '../widgets/remote_scale_widget.dart';
 
 final initText = '1' * 1024;
 
@@ -228,6 +229,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       trySyncClipboard();
     }
+  }
+
+  @override
+  void didChangeMetrics() {
+    // Rotation, split screen, DeX, or the soft keyboard.
+    gFFI.dynamicResolutionModel.onViewChanged();
   }
 
   // For client side
@@ -1515,7 +1522,12 @@ void showOptions(
               radios +
               popupDialogMenus +
               toggles +
-              [privacyModeWidget]),
+              [
+                if (gFFI.dynamicResolutionModel.supported &&
+                    gFFI.dynamicResolutionModel.enabled)
+                  MobileRemoteScaleControls(ffi: gFFI),
+                privacyModeWidget
+              ]),
     );
   }, clickMaskDismiss: true, backDismiss: true).then((value) {
     _disableAndroidSoftKeyboard();

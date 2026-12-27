@@ -7,7 +7,7 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
-/// Keeps the host's virtual display the same size as this window.
+/// Keeps the host's virtual display the same size as this window, or as the screen on mobile.
 ///
 /// Works only with hosts that advertise [kPlatformAdditionsDynamicResolution], i.e. Linux hosts
 /// running the rustdesk-vdisplay daemon. On by default there; the choice is stored per peer.
@@ -21,7 +21,8 @@ class DynamicResolutionModel {
   static const _kDoubleOption = 'dynamic-resolution-double-pixels';
   // About where the host's display link stops reaching 60 Hz.
   static const _kLargeWindow = 6000000;
-  static const _kDebounce = Duration(milliseconds: 500);
+  // Longer on mobile, where the system bars come and go around the soft keyboard.
+  static final _kDebounce = Duration(milliseconds: isMobile ? 800 : 500);
 
   // Must match normalize() in the daemon's helper, or the display never compares equal.
   static const _kMin = ui.Size(800, 600);
@@ -60,7 +61,7 @@ class DynamicResolutionModel {
   bool get supported {
     final ffi = _parent.target;
     return ffi != null &&
-        isDesktop &&
+        (isDesktop || isMobile) &&
         ffi.connType == ConnType.defaultConn &&
         ffi.ffiModel.pi.platformAdditions[
                 kPlatformAdditionsDynamicResolution] ==
@@ -132,9 +133,15 @@ class DynamicResolutionModel {
     if (ffi == null || !_enabled || !supported) return;
     // The host ignores resolution requests from clients without control permission.
     if (!ffi.ffiModel.keyboard || ffi.ffiModel.viewOnly) return;
+    // The soft keyboard only covers the image. Hiding it changes the view again.
+    if (isMobile && _softKeyboardVisible(ffi)) return;
     final view = ffi.canvasModel.getSize();
     // Minimized, or not laid out yet.
     if (view.width < 100 || view.height < 100) return;
+    // The mobile page itself only refreshes the canvas on rotation, not in split screen.
+    if (isMobile && view != ffi.canvasModel.size) {
+      unawaited(ffi.canvasModel.updateViewStyle());
+    }
 
     final dpr = ui.window.devicePixelRatio;
     final pixels = pixelSizeFor(view * dpr, _doublePixels);
@@ -152,6 +159,9 @@ class DynamicResolutionModel {
     );
     onDisplaysChanged();
   }
+
+  static bool _softKeyboardVisible(FFI ffi) =>
+      ffi.cursorModel.lastKeyboardIsVisible || ui.window.viewInsets.bottom > 0;
 
   /// Switches to the virtual display when it first appears. It is the one the host puts at the
   /// origin, in the size we asked for.
@@ -178,9 +188,13 @@ class DynamicResolutionModel {
   /// back into a blurry image. Show it in whole pixels instead.
   double snapScale(double scale, double devicePixelRatio) {
     if (!_enabled || devicePixelRatio <= 0) return scale;
+    return snapToPixels(scale, devicePixelRatio, displayScale);
+  }
+
+  /// Scale of the host's display on screen.
+  double get displayScale {
     final displays = _parent.target?.ffiModel.pi.getCurDisplays() ?? [];
-    return snapToPixels(
-        scale, devicePixelRatio, displays.isEmpty ? 1.0 : displays.first.scale);
+    return displays.isEmpty ? 1.0 : displays.first.scale;
   }
 
   /// The view scale applies to the host's logical size, hence [displayScale].

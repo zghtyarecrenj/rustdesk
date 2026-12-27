@@ -2452,11 +2452,7 @@ class CanvasModel with ChangeNotifier {
         _scale /= _devicePixelRatio;
       }
     }
-    if (style == kRemoteViewStyleAdaptive) {
-      _scale = parent.target?.dynamicResolutionModel
-              .snapScale(_scale, _devicePixelRatio) ??
-          _scale;
-    }
+    _applyDynamicResolutionScale(viewStyle);
     _resetCanvasOffset(displayWidth, displayHeight);
     final overflow = _x < 0 || y < 0;
     if (_imageOverflow.value != overflow) {
@@ -2469,6 +2465,19 @@ class CanvasModel with ChangeNotifier {
       parent.target?.inputModel.refreshMousePos();
     }
     tryUpdateScrollStyle(Duration.zero, style);
+  }
+
+  _applyDynamicResolutionScale(ViewStyle viewStyle) {
+    final model = parent.target?.dynamicResolutionModel;
+    if (model == null) return;
+    if (viewStyle.style == kRemoteViewStyleAdaptive) {
+      _scale = model.snapScale(_scale, _devicePixelRatio);
+    } else if (isMobile &&
+        model.enabled &&
+        viewStyle.style == kRemoteViewStyleOriginal) {
+      // "Original" ignores the scale of a Linux display, which makes the image too small.
+      _scale = model.displayScale / _devicePixelRatio;
+    }
   }
 
   _resetCanvasOffset(int displayWidth, int displayHeight) {
@@ -2785,6 +2794,7 @@ class CanvasModel with ChangeNotifier {
     if (kIgnoreDpi && _lastViewStyle.style == kRemoteViewStyleOriginal) {
       _scale = 1.0 / _devicePixelRatio;
     }
+    _applyDynamicResolutionScale(_lastViewStyle);
     _resetCanvasOffset(getDisplayWidth(), getDisplayHeight());
     bind.sessionSetViewStyle(sessionId: sessionId, value: _lastViewStyle.style);
     notifyListeners();
