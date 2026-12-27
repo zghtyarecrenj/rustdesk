@@ -23,6 +23,10 @@ on:
         description: "macos: machine type for Apple Silicon"
         type: string
         default: "macos-26"
+      macos-cross:
+        description: "macos: build the Apple Silicon app on an Intel machine"
+        type: boolean
+        default: false
       linux:
         type: boolean
         default: true
@@ -531,7 +535,7 @@ jobs:
   build-for-macOS:
     if: ${{ inputs.macos }}
     name: ${{ matrix.job.target }}
-    runs-on: ${{ matrix.job.arch == 'aarch64' && inputs.macos-runner || matrix.job.os }}
+    runs-on: ${{ inputs.macos-cross && 'macos-26-intel' || matrix.job.arch == 'aarch64' && inputs.macos-runner || matrix.job.os }}
     needs: [generate-bridge]
     strategy:
       fail-fast: false
@@ -588,9 +592,26 @@ jobs:
           mv apple-codesign-0.22.0-macos-universal/rcodesign /usr/local/bin
           popd
 
+      - name: Prepare to build for Apple Silicon on Intel
+        if: ${{ inputs.macos-cross }}
+        run: |
+          LIB="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          test -f "$LIB/libclang.dylib"
+          {
+            echo "LIBCLANG_PATH=$LIB"
+            echo "CARGO_BUILD_TARGET=${{ matrix.job.target }}"
+            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_darwin=--target=arm64-apple-macosx12.3 -isysroot $(xcrun --sdk macosx --show-sdk-path)"
+          } >> "$GITHUB_ENV"
+          python3 - <<'EOF'
+          import json
+          d = json.load(open("vcpkg.json"))
+          d["dependencies"] = [x for x in d["dependencies"] if isinstance(x, str) or not x.get("host")]
+          json.dump(d, open("vcpkg.json", "w"), indent=2)
+          EOF
+
       - name: Install build runtime
         run: |
-          brew install llvm create-dmg
+          brew install ${{ !inputs.macos-cross && 'llvm' || '' }} create-dmg
           # pkg-config is handled in a separate step, because it may be already installed by `macos-latest`(14.7.1) runner
           if command -v pkg-config &>/dev/null; then
               echo "pkg-config is already installed"
@@ -691,6 +712,7 @@ jobs:
         run: |
           if ! $VCPKG_ROOT/vcpkg \
             install \
+            --triplet ${{ matrix.job.vcpkg-triplet }} \
             --x-install-root="$VCPKG_ROOT/installed"; then
             find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
               echo "$_1:"
@@ -755,7 +777,12 @@ jobs:
           codesign --force --deep --sign - "$APP"
           codesign --force --sign - --entitlements ./flutter/macos/Runner/Release.entitlements "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
-          "$APP/Contents/MacOS/RustDesk" --version
+          find "$APP" -type f | while read -r f; do
+            archs=$(lipo -archs "$f" 2>/dev/null) || continue
+            echo "$archs: ${f#"$APP"/}"
+            case " $archs " in *" ${{ matrix.job.arch == 'aarch64' && 'arm64' || 'x86_64' }} "*) ;; *) echo "::error::wrong chip: $f"; exit 1 ;; esac
+          done
+          if [ "${{ inputs.macos-cross }}" != true ]; then "$APP/Contents/MacOS/RustDesk" --version; fi
 
       - name: create unsigned dmg
         if: env.UPLOAD_ARTIFACT == 'true'

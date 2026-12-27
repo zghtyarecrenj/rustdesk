@@ -829,10 +829,15 @@ def build_deb_from_folder(version, binary_folder):
 
 
 def build_flutter_dmg(version, features):
+    # Set to build for the other kind of Mac; cargo reads it too, and puts the output in a subfolder.
+    cross_target = os.environ.get('CARGO_BUILD_TARGET')
     if not skip_cargo:
         # set minimum osx build target, now is 10.14, which is the same as the flutter xcode project
         system2(
             f'MACOSX_DEPLOYMENT_TARGET=10.14 cargo build --locked --features {features} --release')
+    if cross_target:
+        system2(
+            f'mkdir -p target/release && cp -f target/{cross_target}/release/liblibrustdesk.dylib target/{cross_target}/release/service target/release/')
     # copy dylib
     system2(
         "cp target/release/liblibrustdesk.dylib target/release/librustdesk.dylib")
@@ -840,9 +845,11 @@ def build_flutter_dmg(version, features):
     # cargo builds a single-arch dylib for the host; restrict Xcode to the same arch
     # so the universal-by-default ARCHS_STANDARD doesn't try to link a missing slice.
     # FLUTTER_XCODE_* env vars are forwarded to xcodebuild as build settings.
-    mac_arch = 'arm64' if platform.machine().lower() in ('arm64', 'aarch64') else 'x86_64'
+    machine = cross_target.split('-')[0] if cross_target else platform.machine().lower()
+    mac_arch = 'arm64' if machine in ('arm64', 'aarch64') else 'x86_64'
+    active_only = 'NO' if cross_target else 'YES'
     system2(
-        f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES flutter build macos --release')
+        f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH={active_only} flutter build macos --release')
     system2('cp -rf ../target/release/service ./build/macos/Build/Products/Release/RustDesk.app/Contents/MacOS/')
     '''
     system2(
